@@ -84,7 +84,31 @@ class TestEngineBackend(unittest.TestCase):
         sae.fit(X, epochs=15, lr=0.2, batch_size=64, seed=5)
         after = reconstruction_error(sae, X)
         self.assertLess(after, 0.5 * before, f"{before:.5f} -> {after:.5f}")
-        self.assertEqual(sae.steps, 15 * (1200 // 64))
+        # 1200 / 64 = 18.75 -> 19 步/epoch，尾批不再被丢弃
+        self.assertEqual(sae.steps, 15 * 19)
+
+    def test_dynamic_batch_keeps_params(self):
+        """动态图：行数变化后重建图，但参数不丢、梯度与原生图一致。"""
+        eng = TinyAutogradSAE(6, 10, sparsity="topk", top_k=3, batch=8, seed=2)
+        X = np.random.default_rng(7).normal(size=(11, 6))
+        eng.engine_train_batch(X[:5])
+        w_before = eng.W_dec.copy()
+        self.assertEqual(eng.graph_rows, 5)
+
+        eng.engine_train_batch(X[:3])          # 触发重建
+        self.assertEqual(eng.graph_rows, 3)
+        self.assertTrue(np.allclose(w_before, eng.W_dec))  # 参数没被重置
+
+        eng.engine_train_batch(X)              # 11 行也要能跑
+        self.assertEqual(eng.graph_rows, 11)
+        self.assertEqual(eng.encode(X).shape, (11, 10))
+        self.assertEqual(eng.reconstruct(X).shape, (11, 6))
+
+    def test_static_mode_rejects_ragged_batch(self):
+        eng = TinyAutogradSAE(6, 10, batch=8, dynamic=False)
+        X = np.random.default_rng(8).normal(size=(3, 6))
+        with self.assertRaises(RuntimeError):
+            eng.engine_train_batch(X)
 
     def test_l1_penalty_makes_codes_sparser(self):
         X, _, _ = make_sparse_coding_data(

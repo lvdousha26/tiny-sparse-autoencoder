@@ -116,17 +116,18 @@ sae.fit(acts, epochs=20, lr=0.5)
 features = sae.encode(acts)
 ```
 
-The engine's graph is **static**: `batch` fixes the row count at construction and `train_batch` needs exactly that many samples (the Python `fit` drops the tail batch). `encode` / `reconstruct` chunk arbitrary sample counts automatically.
+The graph is **dynamic**: `batch` is only the chunk size `fit` asks for, and the engine rebuilds its graph whenever the row count changes (`ta.Net(..., dynamic=True)`), keeping every learned parameter. A ragged final batch is therefore trained instead of dropped, and `fit` runs `ceil(n / batch_size)` steps per epoch. `encode` / `reconstruct` chunk arbitrary sample counts automatically.
 
 ## API
 
 | | |
 | --- | --- |
-| `TinyAutogradSAE(d_in, n_features, sparsity, top_k, l1_coeff, batch, seed, init)` | engine-backed model |
+| `TinyAutogradSAE(d_in, n_features, sparsity, top_k, l1_coeff, batch, seed, init, dynamic)` | engine-backed model (`dynamic=False` pins the graph shape) |
 | `.fit(X, epochs, lr, batch_size, verbose)` | engine `train_batch` + `sgd` + `zero_grad` |
 | `.encode(X)` / `.decode(z)` / `.reconstruct(X)` | inference |
 | `.W_dec` / `.W_enc` / `.b_dec` / `.b_enc` | parameter views |
 | `.engine_train_batch(X)` / `.engine_weight_grad(layer)` | raw engine loss / gradients, for cross-checks |
+| `.graph_rows` / `.steps` | current C++ graph row count (follows the last batch) / training steps |
 | `SparseAutoencoder(...)` | independent NumPy reference (`.loss_and_grad`, `.save/load`, Adam) |
 | `feature_recovery(sae, D_true)` | greedy one-to-one cosine matching |
 | `activation_stats`, `explained_variance`, `reconstruction_error` | diagnostics |

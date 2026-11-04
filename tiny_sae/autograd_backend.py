@@ -45,8 +45,12 @@ class TinyAutogradSAE:
         a factor 0.5, so the penalty passed down is halved to keep the two
         backends comparable.
     batch : int
-        The engine's graph has a fixed row count. ``fit(batch_size=...)`` may
-        change it only before the first training step.
+        Nominal chunk size for ``fit`` / ``encode``. The engine runs in
+        **dynamic graph** mode, so a final short batch is used as-is: the graph
+        is rebuilt at that row count and all learned parameters are preserved.
+    dynamic : bool
+        Set False to fall back to a fixed-shape graph (slightly faster, but a
+        ragged final batch is rejected).
     seed : int
         Seed for initialisation (and the C++ RNG).
     init : {"unit", "normal"}
@@ -64,6 +68,7 @@ class TinyAutogradSAE:
         batch: int = 256,
         seed: int = 0,
         init: str = "unit",
+        dynamic: bool = True,
     ) -> None:
         try:
             import tiny_autograd as ta
@@ -88,6 +93,7 @@ class TinyAutogradSAE:
         self.top_k = int(top_k)
         self.l1_coeff = float(l1_coeff)
         self.batch = int(batch)
+        self.dynamic = bool(dynamic)
         self.seed = int(seed)
         self.init = init
         self._net = None
@@ -98,21 +104,23 @@ class TinyAutogradSAE:
     def steps(self) -> int:
         return self._steps
 
+    @property
+    def graph_rows(self) -> int:
+        """当前 C++ 计算图的实际行数（动态图会随最后一批变化）。"""
+        return self._ensure().graph_rows
+
     def _ensure(self, batch: Optional[int] = None):
+        if batch is not None and int(batch) != self.batch:
+            # batch 现在只是 Python 侧的切块大小，引擎会按实际行数自行重建图
+            self.batch = int(batch)
         if self._net is None:
-            if batch is not None:
-                self.batch = int(batch)
             self._net = self._build(self.batch)
-        elif batch is not None and int(batch) != self.batch:
-            raise ValueError(
-                f"图已按 batch={self.batch} 构建；要改 batch 请在第一次 fit 之前指定"
-            )
         return self._net
 
     def _build(self, batch: int):
         ta = self._ta
         ta.manual_seed(self.seed)
-        net = ta.Net(batch=batch)
+        net = ta.Net(batch=batch, dynamic=self.dynamic)
         if self.sparsity == "topk":
             net.add_topk_layer(self.d_in, self.n_features, self.top_k)
         else:
@@ -185,11 +193,12 @@ class TinyAutogradSAE:
         return self._ensure().get_weight_grad(layer).astype(np.float64)
 
     def engine_train_batch(self, X: np.ndarray) -> float:
-        """跑一次前向+反向，返回引擎口径的损失（MSE 带 0.5 因子）。"""
+        """跑一次前向+反向，返回引擎口径的损失（MSE 带 0.5 因子）。
+
+        任意行数都可以：动态图会按 X.shape[0] 重建图并保留参数。
+        """
         X = np.asarray(X, dtype=np.float32)
         net = self._ensure()
-        if X.shape[0] != self.batch:
-            raise ValueError(f"样本数必须等于 batch={self.batch}")
         return float(net.train_batch(X, X))
 
     # ------------------------------------------------------------------
@@ -208,7 +217,6 @@ class TinyAutogradSAE:
         if X.ndim != 2 or X.shape[1] != self.d_in:
             raise ValueError(f"X must have shape (n, {self.d_in})")
         net = self._ensure(batch_size)
-        batch = self.batch
         rng = np.random.default_rng(seed)
         n = X.shape[0]
         history = []
@@ -217,8 +225,9 @@ class TinyAutogradSAE:
             order = rng.permutation(n)
             total = 0.0
             steps = 0
-            for off in range(0, n - batch + 1, batch):
-                xb = np.ascontiguousarray(X[order[off : off + batch]])
+            # 不再丢尾批：动态图按每行数重建，最后一批可以不足 self.batch
+            for off in range(0, n, self.batch):
+                xb = np.ascontiguousarray(X[order[off : off + self.batch]])
                 total += float(net.train_batch(xb, xb))
                 net.sgd(lr)
                 net.zero_grad()
@@ -238,5 +247,6 @@ class TinyAutogradSAE:
     def __repr__(self) -> str:
         return (
             f"TinyAutogradSAE(d_in={self.d_in}, n_features={self.n_features}, "
-            f"sparsity={self.sparsity!r}, top_k={self.top_k}, batch={self.batch})"
+            f"sparsity={self.sparsity!r}, top_k={self.top_k}, batch={self.batch}, "
+            f"dynamic={self.dynamic})"
         )

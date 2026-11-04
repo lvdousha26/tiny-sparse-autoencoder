@@ -61,6 +61,21 @@ def gradient_crosscheck():
     print("  factor 0.5 comes from the engine's 0.5*MSE loss: gradients agree.\n")
 
 
+def dynamic_graph_check():
+    """Show that the graph shape follows the data while parameters survive."""
+    sae = TinyAutogradSAE(8, 12, sparsity="topk", top_k=3, batch=6, seed=0)
+    X = np.random.default_rng(9).normal(size=(20, 8))
+    w0 = sae.W_dec.copy()
+    print("Dynamic graph (graph rebuilt per batch size, params preserved):")
+    for n in (5, 7, 3, 20):
+        sae.engine_train_batch(X[:n])
+        kept = bool(np.allclose(w0, sae.W_dec))
+        print(f"  train_batch({n:2d} rows) -> graph_rows={sae.graph_rows:2d}  "
+              f"params_kept={kept}")
+    print("  fit() uses ceil(n/batch) steps per epoch; the ragged tail batch "
+          "is trained, not dropped.\n")
+
+
 def build_configs(backend: str):
     if backend == "engine":
         return [
@@ -104,6 +119,7 @@ def main() -> None:
     print()
     if args.backend == "engine" and not args.no_check:
         gradient_crosscheck()
+        dynamic_graph_check()
 
     configs = build_configs(args.backend)
     rows, trained = [], {}
