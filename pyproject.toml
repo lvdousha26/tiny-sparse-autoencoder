@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tiny-sae"
+version = "0.1.0"
+description = "A tiny sparse autoencoder with hand-derived gradients, NumPy only"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "lvdousha26" }]
+keywords = ["sparse autoencoder", "interpretability", "dictionary learning", "numpy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["numpy>=1.21"]
+
+[project.urls]
+Homepage = "https://github.com/lvdousha26/tiny-sparse-autoencoder"
+Repository = "https://github.com/lvdousha26/tiny-sparse-autoencoder"
+
+[tool.setuptools]
+packages = ["tiny_sae"]
