@@ -11,3 +11,6 @@ dist/
 *.egg-info/
 .DS_Store
 _tune.py
+
+# local scratch
+_*.py
