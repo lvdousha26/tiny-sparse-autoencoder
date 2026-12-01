@@ -234,7 +234,10 @@ class SparseAutoencoder:
 
         for ep in range(epochs):
             order = rng.permutation(n)
-            for off in range(0, n - batch_size + 1, batch_size):
+            # Same batching as the autograd backend: cover the whole epoch and
+            # keep the short final batch. The old bound (n - batch_size + 1)
+            # silently ran zero steps whenever n < batch_size.
+            for off in range(0, n, batch_size):
                 xb = X[order[off : off + batch_size]]
                 _, grads = self.loss_and_grad(xb)
                 if grad_clip is not None:

@@ -164,6 +164,26 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual(set(s), {"l0", "l1", "dead_fraction", "n_dead"})
         self.assertGreaterEqual(s["dead_fraction"], 0.0)
 
+    def test_fit_trains_when_sample_count_below_batch_size(self):
+        # The batching bound used to be range(0, n - batch + 1, batch), which
+        # is empty for n < batch: fit() returned "successfully" without a
+        # single optimiser step, and the two backends then disagree on how
+        # many samples an epoch covers.
+        sae = SparseAutoencoder(8, 16, seed=0)
+        X = np.random.default_rng(0).normal(size=(100, 8))
+        before = sae.W_enc.copy()
+        sae.fit(X, epochs=1, batch_size=256)
+        self.assertEqual(sae.steps, 1)
+        self.assertFalse(np.allclose(before, sae.W_enc))
+
+    def test_fit_covers_every_sample_in_last_batch(self):
+        # n = 10 with batch 4 used to run 2 steps (8 samples); the remaining
+        # 2 must be trained too, matching the autograd backend.
+        sae = SparseAutoencoder(6, 10, seed=1)
+        X = np.random.default_rng(1).normal(size=(10, 6))
+        sae.fit(X, epochs=1, batch_size=4)
+        self.assertEqual(sae.steps, 3)
+
 
 if __name__ == "__main__":
     unittest.main()
